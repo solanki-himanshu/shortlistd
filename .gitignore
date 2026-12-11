@@ -1,0 +1,26 @@
+# Personal profile & secrets (NEVER commit)
+profile/
+.env
+.env.*
+!.env.example
+
+# Runtime state & generated resumes/digests
+data/
+output/
+*.db
+*.sqlite
+*.sqlite3
+*.pdf
+*.docx
+
+# Python / OS artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.DS_Store

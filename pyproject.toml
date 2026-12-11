@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shortlistd"
+version = "0.1.0"
+description = "Local-first, $0 job search autopilot — scrapes public ATS boards & job-alert emails hourly, scores fit against your custom YAML profile, tailors 1-page ATS resumes, and auto-drafts recruiter outreach."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "pyyaml>=6.0.1",
+    "httpx>=0.27.0",
+    "beautifulsoup4>=4.12.3",
+    "python-docx>=1.1.2",
+    "pypdf>=5.0.0",
+]
+
+[project.scripts]
+shortlistd = "shortlistd.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["shortlistd*"]

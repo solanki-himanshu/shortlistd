@@ -1,0 +1,40 @@
+ats_boards:
+  greenhouse:
+    - "stripe"
+    - "anthropic"
+    - "figma"
+  lever:
+    - "netflix"
+  ashby:
+    - "linear"
+    - "notion"
+
+remote_boards:
+  remotive:
+    enabled: true
+    categories: ["software-dev", "product"]
+  arbeitnow:
+    enabled: true
+
+gmail_alerts:
+  enabled: false
+  mailbox: "INBOX"
+  lookback_days: 3
+  sender_filters:
+    - "linkedin.com"
+    - "naukri.com"
+    - "iimjobs.com"
+    - "cutshort.io"
+    - "instahyre.com"
+    - "wellfound.com"
+
+apify:
+  enabled: false
+  actor: "curious_coder/linkedin-jobs-scraper"
+  monthly_limit_usd: 4.50
+  search_urls: []
+
+outreach:
+  auto_create_gmail_drafts: false
+  sender_name: "Alex Rivera"
+  signature: "Best regards,\nAlex Rivera\nlinkedin.com/in/alex-rivera-example"

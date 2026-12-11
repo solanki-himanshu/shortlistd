@@ -1,0 +1,2 @@
+# Run shortlistd every hour at minute 5
+5 * * * * cd /path/to/shortlistd && /path/to/shortlistd/.venv/bin/python3 -m shortlistd.cli run >> output/cron.log 2>&1

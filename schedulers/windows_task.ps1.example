@@ -1,0 +1,4 @@
+# Run once in PowerShell (adjust path) to register an hourly Task Scheduler job
+$Action = New-ScheduledTaskAction -Execute "C:\path\to\shortlistd\.venv\Scripts\python.exe" -Argument "-m shortlistd.cli run" -WorkingDirectory "C:\path\to\shortlistd"
+$Trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
+Register-ScheduledTask -TaskName "ShortlistdHourly" -Action $Action -Trigger $Trigger -Description "Hourly shortlistd job discovery and resume tailoring"

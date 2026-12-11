@@ -1,0 +1,41 @@
+scoring:
+  min_tailor_score: 7.0
+  max_results_per_run: 100
+
+tracks:
+  - name: "Backend / Platform Engineering"
+    titles: ["Senior Software Engineer", "Backend Engineer", "Platform Engineer", "Staff Software Engineer"]
+    keywords: ["python", "fastapi", "distributed", "sql", "postgresql", "kafka", "api", "microservices", "scale"]
+    resume_tags: ["engineering", "backend", "python", "sql", "scale"]
+    weight: 1.0
+
+  - name: "Product Engineer / Full-Stack"
+    titles: ["Product Engineer", "Full Stack Engineer", "Founding Engineer"]
+    keywords: ["react", "typescript", "product", "growth", "conversion", "fullstack", "0-1"]
+    resume_tags: ["product", "fullstack", "growth", "engineering"]
+    weight: 0.95
+
+work_modes:
+  remote:
+    weight: 1.0
+    min_score: 6.5
+  hybrid:
+    weight: 0.9
+    min_score: 7.0
+  onsite:
+    weight: 0.75
+    min_score: 7.0
+
+location_tiers:
+  - name: "Tier 1"
+    locations: ["remote", "anywhere", "san francisco", "austin", "new york"]
+    bonus: 1.0
+    min_score: 7.0
+  - name: "Tier 2"
+    locations: ["seattle", "boston", "london", "toronto"]
+    bonus: 0.4
+    min_score: 7.5
+  - name: "Tier 3"
+    locations: ["chicago", "los angeles"]
+    bonus: 0.0
+    min_score: 8.5

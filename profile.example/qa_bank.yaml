@@ -1,0 +1,22 @@
+candidate_context:
+  availability: "Immediate / 2 weeks notice"
+  current_location: "San Francisco, CA"
+  work_authorization: "Authorized to work in US"
+  expected_compensation: "Open to market-aligned base + equity for this scope"
+
+questions:
+  - id: "notice_period"
+    patterns: ["notice period", "when can you start", "availability", "earliest start"]
+    answer: "I can join within 2 weeks (or earlier if needed)."
+
+  - id: "salary_expectation"
+    patterns: ["expected salary", "compensation", "ctc", "pay range", "salary expectation"]
+    answer: "I am open to a competitive, market-aligned package for this role's scope. Could you share the budgeted compensation band?"
+
+  - id: "work_authorization"
+    patterns: ["authorized to work", "visa sponsorship", "sponsorship"]
+    answer: "Yes, I am authorized to work without sponsorship."
+
+  - id: "relocation"
+    patterns: ["willing to relocate", "relocate", "hybrid", "on-site"]
+    answer: "Yes, I prefer remote or flexible hybrid roles and am open to relocating for strong Tier-1 opportunities."

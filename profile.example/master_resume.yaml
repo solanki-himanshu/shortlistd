@@ -1,0 +1,54 @@
+header:
+  name: "Alex Rivera"
+  location: "San Francisco, CA"
+  email: "alex.rivera@example.com"
+  phone: "+1 555-010-2020"
+  linkedin: "linkedin.com/in/alex-rivera-example"
+  experience_years: "4+ years"
+
+education:
+  - degree: "B.S., Computer Science"
+    years: "2018 – 2022"
+    institution: "State University"
+    location: "Austin, TX"
+
+experience:
+  - company: "Acme Cloud Inc"
+    location: "Remote"
+    role: "Senior Software Engineer"
+    role_sub: "(Platform)"
+    dates: "Jan 2024 – Present"
+    priority: 1
+    bullets:
+      - text: "Architected distributed ingestion pipeline processing 50M+ daily events in Python and Kafka, cutting p95 latency by 42%."
+        tags: ["engineering", "backend", "python", "data", "scale"]
+        weight: 10
+      - text: "Led cross-functional launch of self-serve billing portal in React and FastAPI, lifting trial-to-paid conversion by 18%."
+        tags: ["product", "engineering", "growth", "fullstack"]
+        weight: 9
+      - text: "Mentored 4 junior engineers and instituted CI/CD automated testing, reducing production rollbacks by 60%."
+        tags: ["leadership", "engineering", "ops"]
+        weight: 8
+
+  - company: "Beta Labs"
+    location: "Austin, TX"
+    role: "Software Engineer"
+    role_sub: ""
+    dates: "Jun 2022 – Dec 2023"
+    priority: 2
+    bullets:
+      - text: "Built REST and GraphQL microservices powering real-time analytics dashboards for 200+ B2B enterprise accounts."
+        tags: ["engineering", "backend", "b2b", "analytics"]
+        weight: 8
+      - text: "Optimized PostgreSQL queries and Redis caching layers, cutting monthly cloud infrastructure spend by 28%."
+        tags: ["engineering", "sql", "cost", "scale"]
+        weight: 8
+
+leadership:
+  - text: "1st Place — Annual FinTech Hackathon among 120+ participating teams."
+
+skills:
+  - label: "Engineering: "
+    value: "Python, FastAPI, TypeScript, React, SQL, PostgreSQL, Docker, Kubernetes"
+  - label: "Product & Data: "
+    value: "System Design, A/B Testing, Funnel Analytics, Technical Roadmapping"
