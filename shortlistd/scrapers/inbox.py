@@ -125,3 +125,26 @@ def parse_manual_or_whatsapp_text(
             )
         )
     return records
+
+
+def scan_inbox_folder(inbox_dir) -> List[JobRecord]:
+    """Scan inbox/*.txt for WhatsApp chat exports or JD text drops and archive processed files."""
+    from pathlib import Path
+    import shutil
+
+    p_dir = Path(inbox_dir)
+    if not p_dir.exists():
+        return []
+    proc_dir = p_dir / "processed"
+    proc_dir.mkdir(parents=True, exist_ok=True)
+
+    all_recs: List[JobRecord] = []
+    for txt_file in sorted(p_dir.glob("*.txt")):
+        try:
+            raw = txt_file.read_text(encoding="utf-8", errors="replace")
+            recs = parse_manual_or_whatsapp_text(raw, source_label=f"inbox:{txt_file.name}")
+            all_recs.extend(recs)
+            shutil.move(str(txt_file), str(proc_dir / txt_file.name))
+        except Exception:
+            continue
+    return all_recs

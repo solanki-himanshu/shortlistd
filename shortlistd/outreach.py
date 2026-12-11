@@ -90,12 +90,12 @@ def generate_outreach_drafts(
     ]
 
 
-def save_gmail_draft(to_addr: str, subject: str, body: str, attachment_path: str = "") -> bool:
-    """Save an email draft directly to Gmail Drafts via IMAP App Password. Returns True on success."""
+def save_gmail_draft(to_addr: str, subject: str, body: str, attachment_path: str = "") -> tuple[bool, str]:
+    """Save an email draft directly to Gmail Drafts via IMAP App Password. Returns (ok, detail)."""
     gmail_addr = os.getenv("GMAIL_ADDRESS", "").strip()
     app_pw = os.getenv("GMAIL_APP_PASSWORD", "").strip()
     if not gmail_addr or not app_pw:
-        return False
+        return False, "Missing GMAIL_ADDRESS or GMAIL_APP_PASSWORD in .env"
 
     msg = EmailMessage()
     msg["From"] = gmail_addr
@@ -118,6 +118,6 @@ def save_gmail_draft(to_addr: str, subject: str, body: str, attachment_path: str
         with imaplib.IMAP4_SSL("imap.gmail.com") as imap:
             imap.login(gmail_addr, app_pw)
             imap.append('"[Gmail]/Drafts"', "", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
-        return True
-    except Exception:
-        return False
+        return True, "Saved to Gmail Drafts"
+    except Exception as exc:
+        return False, str(exc)

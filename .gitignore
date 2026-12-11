@@ -7,6 +7,7 @@ profile/
 # Runtime state & generated resumes/digests
 data/
 output/
+inbox/
 *.db
 *.sqlite
 *.sqlite3

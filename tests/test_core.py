@@ -131,3 +131,33 @@ def test_fastapi_dashboard_and_api(monkeypatch):
     assert qa.status_code == 200
     assert "Hisense" in qa.json()["answers"][0]["answer"]
     assert client.get("/api/export/csv").status_code == 200
+
+
+def test_inbox_folder_scanner_and_gmail_dedup(tmp_path: Path, monkeypatch):
+    import json
+    from shortlistd.scrapers.inbox import scan_inbox_folder
+
+    inbox_dir = tmp_path / "inbox"
+    inbox_dir.mkdir()
+    wa_file = inbox_dir / "jobs_chat.txt"
+    wa_file.write_text(
+        "12/11/26, 09:00 - Amit: Hiring Category Manager at Zepto https://zepto.com/jobs/99 hr@zepto.example\n",
+        encoding="utf-8",
+    )
+    recs = scan_inbox_folder(inbox_dir)
+    assert len(recs) == 1
+    assert not wa_file.exists()
+    assert (inbox_dir / "processed" / "jobs_chat.txt").exists()
+
+    # Gmail draft deduplication in SQLite
+    db = JobDatabase(tmp_path / "dedup.db")
+    db.upsert_job({"id": "j1", "title": "PM", "company": "Acme", "url": "https://acme.test/1", "source": "test", "fit_score": 8.0})
+    db.add_outreach_draft("j1", "cold_email", "hr@acme.test", "Subj", "Body", gmail_saved=False)
+    assert db.has_gmail_saved_draft("j1") is False
+    db.mark_job_gmail_saved("j1", "hr@acme.test")
+    assert db.has_gmail_saved_draft("j1") is True
+
+    # Validate Chrome Extension manifest.json
+    manifest = json.loads((REPO_ROOT / "chrome-extension" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["manifest_version"] == 3
+    assert "content_scripts" in manifest

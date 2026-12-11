@@ -34,6 +34,12 @@ class QuestionPayload(BaseModel):
     job_context: str = ""
 
 
+class SaveDraftPayload(BaseModel):
+    recipient: str = ""
+    subject: str = ""
+    body: str = ""
+
+
 DASHBOARD_HTML = """<!doctype html>
 <html lang="en">
 <head>
@@ -55,6 +61,7 @@ DASHBOARD_HTML = """<!doctype html>
   h2 { margin:0 0 10px 0; font-size:15px; color:#e2e8f0; }
   button { cursor:pointer; background:var(--accent); color:#0f172a; font-weight:600; border:none; border-radius:8px; padding:8px 14px; font-size:13px; }
   button.sec { background:#334155; color:var(--text); }
+  button.ok { background:#16a34a; color:#fff; }
   button:disabled { opacity:0.6; cursor:not-allowed; }
   textarea, select, input { width:100%; background:#0f172a; color:var(--text); border:1px solid var(--bd); border-radius:8px; padding:8px 10px; font-size:13px; font-family:inherit; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
@@ -66,9 +73,12 @@ DASHBOARD_HTML = """<!doctype html>
   .s-mid { background:#f59e0b22; color:#fbbf24; }
   .s-lo { background:#64748b22; color:#cbd5e1; }
   .row-actions { display:flex; gap:6px; flex-wrap:wrap; }
-  .qa-item { background:#0f172a; border:1px solid var(--bd); border-radius:8px; padding:10px; margin-top:8px; }
+  .qa-item { background:#0f172a; border:1px solid var(--bd); border-radius:8px; padding:12px; margin-top:10px; }
   .muted { color:var(--muted); font-size:12px; }
   pre { white-space:pre-wrap; font-family:inherit; margin:6px 0 0 0; font-size:12.5px; color:#e2e8f0; }
+  .modal-bg { display:none; position:fixed; inset:0; background:rgba(2,6,23,0.78); z-index:999; align-items:center; justify-content:center; padding:16px; }
+  .modal { background:var(--card); border:1px solid var(--bd); border-radius:14px; max-width:760px; width:100%; max-height:88vh; overflow-y:auto; padding:20px; box-shadow:0 24px 64px rgba(0,0,0,0.6); }
+  .links-bar { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
 </style>
 </head>
 <body>
@@ -78,8 +88,9 @@ DASHBOARD_HTML = """<!doctype html>
     <span class="pill" id="llmPill">LLM: checking...</span>
     <span class="pill" id="profilePill">Profile: loading...</span>
   </div>
-  <div style="display:flex;gap:8px;">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <button id="runBtn" onclick="runDiscovery()">▶ Run Discovery</button>
+    <button id="saveAllBtn" class="sec" onclick="saveAllDrafts()">✉ Save Drafts for All</button>
     <button class="sec" onclick="window.location='/api/export/csv'">⬇ Export CSV</button>
   </div>
 </header>
@@ -136,17 +147,45 @@ DASHBOARD_HTML = """<!doctype html>
       </table>
     </div>
   </div>
+</div>
 
-  <div class="card" id="draftCard" style="display:none;">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h2 id="draftTitle">Outreach Drafts</h2>
-      <button class="sec" onclick="document.getElementById('draftCard').style.display='none'">Close</button>
+<!-- Centered Outreach Modal -->
+<div class="modal-bg" id="draftModal" onclick="if(event.target===this) closeModal()">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <h2 id="draftTitle" style="margin:0;">Outreach & Referral Pack</h2>
+      <button class="sec" onclick="closeModal()">✕ Close</button>
+    </div>
+    <div class="links-bar" id="recruiterLinks"></div>
+    <div class="qa-item" id="gmailSaveBox">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input id="draftTo" placeholder="Recruiter email (leave blank to fill in Gmail, or paste from RocketReach)" style="flex:1;min-width:220px;" />
+        <button id="saveGmailBtn" onclick="saveCurrentGmailDraft()">✉ Save to Gmail Drafts</button>
+      </div>
+      <div class="muted" id="gmailStatusMsg" style="margin-top:6px;">Attaches your 1-page tailored PDF automatically. Each job saves once to prevent duplicate emails.</div>
     </div>
     <div id="draftBody"></div>
   </div>
 </div>
 
 <script>
+let activeJobId = null;
+let activeColdDraft = null;
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function copyText(btn, txt) {
+  navigator.clipboard.writeText(txt);
+  const old = btn.textContent;
+  btn.textContent = '✓ Copied';
+  setTimeout(() => btn.textContent = old, 1500);
+}
+function closeModal() {
+  document.getElementById('draftModal').style.display = 'none';
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
 async function loadStatus() {
   const r = await fetch('/api/status');
   const d = await r.json();
@@ -168,9 +207,9 @@ async function loadJobs() {
     const pdfBtn = j.tailored_pdf ? `<a href="/api/jobs/${j.id}/pdf" target="_blank"><button class="sec">1-Pg PDF</button></a>` : `<button onclick="tailorJob('${j.id}')">Tailor CV</button>`;
     return `<tr>
       <td><span class="score ${scCls}">${j.fit_score.toFixed(1)}</span></td>
-      <td><strong>${j.company}</strong><br><a href="${j.url}" target="_blank">${j.title}</a><div class="muted">${j.source}</div></td>
-      <td>${j.matched_track}</td>
-      <td>${j.work_mode}<br><span class="muted">${j.location_tier} · ${j.location || 'Unspecified'}</span></td>
+      <td><strong>${esc(j.company)}</strong><br><a href="${esc(j.url)}" target="_blank">${esc(j.title)}</a><div class="muted">${esc(j.source)}</div></td>
+      <td>${esc(j.matched_track)}</td>
+      <td>${esc(j.work_mode)}<br><span class="muted">${esc(j.location_tier)} · ${esc(j.location || 'Unspecified')}</span></td>
       <td>
         <select onchange="setStatus('${j.id}', this.value)" style="width:120px;">
           ${['new','applied','interviewing','rejected','offer'].map(s => `<option value="${s}" ${j.status===s?'selected':''}>${s}</option>`).join('')}
@@ -190,6 +229,17 @@ async function runDiscovery() {
     alert(`Fetched ${d.fetched} jobs across ${srcCount} sources -> Stored ${d.stored} relevant (${d.new} new) -> Tailored ${d.tailored} (>=7/10). LLM: ${d.llm_provider}`);
     await loadJobs();
   } finally { btn.disabled = false; btn.textContent = '▶ Run Discovery'; }
+}
+async function saveAllDrafts() {
+  const btn = document.getElementById('saveAllBtn');
+  btn.disabled = true; btn.textContent = '⏳ Saving Drafts...';
+  try {
+    const r = await fetch('/api/drafts/save-all', {method:'POST'});
+    const d = await r.json();
+    let msg = `Gmail Drafts — Newly saved: ${d.saved}, Already saved (skipped): ${d.already_saved}, Failed: ${d.failed}`;
+    if (d.error_sample) msg += `\n\nError detail: ${d.error_sample}`;
+    alert(msg);
+  } finally { btn.disabled = false; btn.textContent = '✉ Save Drafts for All'; }
 }
 async function ingestDrop() {
   const text = document.getElementById('dropText').value.trim();
@@ -216,26 +266,83 @@ async function tailorJob(id) {
   await loadJobs();
 }
 async function viewDrafts(id) {
+  activeJobId = id;
   const r = await fetch(`/api/jobs/${id}/drafts`);
   const d = await r.json();
-  document.getElementById('draftTitle').textContent = `Outreach Drafts — ${d.company} (${d.title})`;
-  document.getElementById('draftBody').innerHTML = (d.drafts || []).map(dr => `
+  document.getElementById('draftTitle').textContent = `Outreach — ${d.company} (${d.title})`;
+  const qComp = encodeURIComponent(d.company || '');
+  document.getElementById('recruiterLinks').innerHTML = `
+    <a href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent((d.company||'') + ' recruiter talent')}" target="_blank"><button class="sec">🔍 LinkedIn Recruiters</button></a>
+    <a href="https://www.linkedin.com/search/results/people/?keywords=${qComp}&network=%5B%22S%22%5D" target="_blank"><button class="sec">🤝 2nd-Degree Warm Intros</button></a>
+    <a href="https://rocketreach.co/search?keyword=${qComp}" target="_blank"><button class="sec">📧 RocketReach Emails</button></a>
+  `;
+  const cold = (d.drafts || []).find(x => x.channel === 'cold_email') || (d.drafts || [])[0] || null;
+  activeColdDraft = cold;
+  document.getElementById('draftTo').value = cold?.recipient || '';
+  const gBtn = document.getElementById('saveGmailBtn');
+  const gMsg = document.getElementById('gmailStatusMsg');
+  if (d.gmail_already_saved) {
+    gBtn.disabled = true; gBtn.className = 'ok'; gBtn.textContent = '✓ Already Saved to Gmail';
+    gMsg.textContent = 'A Gmail draft for this job has already been saved (deduplicated).';
+  } else {
+    gBtn.disabled = false; gBtn.className = ''; gBtn.textContent = '✉ Save to Gmail Drafts';
+    gMsg.textContent = 'Attaches your 1-page tailored PDF automatically. Each job saves once.';
+  }
+
+  document.getElementById('draftBody').innerHTML = (d.drafts || []).map((dr, idx) => `
     <div class="qa-item">
-      <strong>${dr.channel}</strong> <span class="muted">(${dr.recipient || 'No email'}) · ${dr.subject}</span>
-      <pre>${dr.body}</pre>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div><strong>${esc(dr.channel)}</strong> <span class="muted">· ${esc(dr.subject)}</span></div>
+        <button class="sec" onclick="copyDraft(${idx}, this)">📋 Copy</button>
+      </div>
+      <pre id="dr_body_${idx}">${esc(dr.body)}</pre>
     </div>
   `).join('') || '<div class="muted">No drafts yet—click Tailor CV first.</div>';
-  document.getElementById('draftCard').style.display = 'block';
+  window._lastDrafts = d.drafts || [];
+  document.getElementById('draftModal').style.display = 'flex';
+}
+function copyDraft(idx, btn) {
+  const dr = (window._lastDrafts || [])[idx];
+  if (dr) copyText(btn, dr.body);
+}
+async function saveCurrentGmailDraft() {
+  if (!activeJobId || !activeColdDraft) return;
+  const toAddr = document.getElementById('draftTo').value.trim();
+  const gBtn = document.getElementById('saveGmailBtn');
+  const gMsg = document.getElementById('gmailStatusMsg');
+  gBtn.disabled = true; gBtn.textContent = '⏳ Saving...';
+  try {
+    const r = await fetch(`/api/jobs/${activeJobId}/save-gmail-draft`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({recipient: toAddr, subject: activeColdDraft.subject, body: activeColdDraft.body})
+    });
+    const d = await r.json();
+    if (d.ok) {
+      gBtn.className = 'ok'; gBtn.textContent = '✓ Saved to Gmail Drafts';
+      gMsg.textContent = d.detail || 'Saved to Gmail Drafts!';
+    } else {
+      gBtn.disabled = false; gBtn.textContent = '✉ Save to Gmail Drafts';
+      gMsg.textContent = 'Error: ' + (d.detail || 'Could not save draft');
+    }
+  } catch (e) {
+    gBtn.disabled = false; gBtn.textContent = '✉ Save to Gmail Drafts';
+    gMsg.textContent = 'Request failed: ' + e.message;
+  }
 }
 async function solveQA() {
   const lines = document.getElementById('qaInput').value.split('\\n').map(s=>s.trim()).filter(Boolean);
   if (!lines.length) return;
   const r = await fetch('/api/answer-questions', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({questions: lines})});
   const d = await r.json();
-  document.getElementById('qaOut').innerHTML = d.answers.map(a => `
+  window._lastAnswers = d.answers || [];
+  document.getElementById('qaOut').innerHTML = d.answers.map((a, idx) => `
     <div class="qa-item">
-      <div style="display:flex;justify-content:space-between;"><strong>${a.question}</strong><span class="muted">${a.source}</span></div>
-      <pre>${a.answer}</pre>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong>${esc(a.question)}</strong>
+        <div style="display:flex;gap:6px;align-items:center;"><span class="muted">${esc(a.source)}</span><button class="sec" onclick="copyText(this, window._lastAnswers[${idx}].answer)">📋 Copy</button></div>
+      </div>
+      <pre>${esc(a.answer)}</pre>
     </div>
   `).join('');
 }
@@ -247,7 +354,7 @@ loadJobs();
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="shortlistd", version="0.1.0")
+    app = FastAPI(title="shortlistd", version="1.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -322,8 +429,13 @@ def create_app() -> FastAPI:
         db.save_tailored_paths(job_id, pdf_p, docx_p)
         drafts = generate_outreach_drafts(job, cfg.master_resume, cfg.sources, llm=router)
         auto_gmail = bool((cfg.sources.get("outreach") or {}).get("auto_create_gmail_drafts", False))
+        already_saved = db.has_gmail_saved_draft(job_id)
         for dr in drafts:
-            saved = save_gmail_draft(dr["recipient"], dr["subject"], dr["body"], pdf_p) if (auto_gmail and dr["channel"] == "cold_email" and dr["recipient"]) else False
+            saved = False
+            if auto_gmail and not already_saved and dr["channel"] == "cold_email" and dr["recipient"]:
+                saved, _ = save_gmail_draft(dr["recipient"], dr["subject"], dr["body"], pdf_p)
+                if saved:
+                    already_saved = True
             db.add_outreach_draft(job_id, dr["channel"], dr["recipient"], dr["subject"], dr["body"], gmail_saved=saved)
         return {"pdf": pdf_p, "docx": docx_p, "drafts_created": len(drafts)}
 
@@ -344,7 +456,80 @@ def create_app() -> FastAPI:
         drafts = db.get_drafts(job_id)
         if not drafts:
             drafts = generate_outreach_drafts(job, cfg.master_resume, cfg.sources, llm=LLMRouter())
-        return {"company": job["company"], "title": job["title"], "drafts": drafts}
+            for dr in drafts:
+                db.add_outreach_draft(job_id, dr["channel"], dr["recipient"], dr["subject"], dr["body"], gmail_saved=False)
+        return {
+            "company": job["company"],
+            "title": job["title"],
+            "drafts": drafts,
+            "gmail_already_saved": db.has_gmail_saved_draft(job_id),
+        }
+
+    @app.post("/api/jobs/{job_id}/save-gmail-draft")
+    def save_single_gmail_draft(job_id: str, payload: SaveDraftPayload):
+        cfg, db = _ctx()
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if db.has_gmail_saved_draft(job_id):
+            return {"ok": True, "already_saved": True, "detail": "Already saved to Gmail Drafts (deduplicated)."}
+
+        drafts = db.get_drafts(job_id)
+        if not drafts:
+            drafts = generate_outreach_drafts(job, cfg.master_resume, cfg.sources, llm=LLMRouter())
+            for dr in drafts:
+                db.add_outreach_draft(job_id, dr["channel"], dr["recipient"], dr["subject"], dr["body"], gmail_saved=False)
+
+        cold = next((d for d in drafts if d["channel"] == "cold_email"), drafts[0])
+        to_addr = payload.recipient.strip() or cold.get("recipient", "")
+        subj = payload.subject.strip() or cold["subject"]
+        body = payload.body.strip() or cold["body"]
+
+        ok, detail = save_gmail_draft(to_addr, subj, body, job.get("tailored_pdf", ""))
+        if ok:
+            db.mark_job_gmail_saved(job_id, to_addr)
+        return {"ok": ok, "already_saved": False, "detail": detail}
+
+    @app.post("/api/drafts/save-all")
+    def save_all_gmail_drafts():
+        cfg, db = _ctx()
+        min_tailor = float((cfg.targeting.get("scoring") or {}).get("min_tailor_score", 7.0))
+        jobs = db.list_jobs(min_score=min_tailor, limit=500)
+        saved_count = 0
+        already_count = 0
+        failed_count = 0
+        err_sample = ""
+
+        for job in jobs:
+            jid = job["id"]
+            if db.has_gmail_saved_draft(jid):
+                already_count += 1
+                continue
+
+            drafts = db.get_drafts(jid)
+            if not drafts:
+                drafts = generate_outreach_drafts(job, cfg.master_resume, cfg.sources, llm=LLMRouter())
+                for dr in drafts:
+                    db.add_outreach_draft(jid, dr["channel"], dr["recipient"], dr["subject"], dr["body"], gmail_saved=False)
+
+            cold = next((d for d in drafts if d["channel"] == "cold_email"), drafts[0])
+            ok, detail = save_gmail_draft(
+                cold.get("recipient", ""), cold["subject"], cold["body"], job.get("tailored_pdf", "")
+            )
+            if ok:
+                db.mark_job_gmail_saved(jid)
+                saved_count += 1
+            else:
+                failed_count += 1
+                if not err_sample:
+                    err_sample = detail
+
+        return {
+            "saved": saved_count,
+            "already_saved": already_count,
+            "failed": failed_count,
+            "error_sample": err_sample,
+        }
 
     @app.post("/api/answer-questions")
     def solve_questions(payload: QuestionPayload):

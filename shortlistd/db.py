@@ -225,6 +225,26 @@ class JobDatabase:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def has_gmail_saved_draft(self, job_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM outreach_drafts WHERE job_id = ? AND gmail_saved = 1 LIMIT 1", (job_id,)
+            ).fetchone()
+        return row is not None
+
+    def mark_job_gmail_saved(self, job_id: str, recipient: str = "") -> None:
+        with self._connect() as conn:
+            if recipient:
+                conn.execute(
+                    "UPDATE outreach_drafts SET gmail_saved = 1, recipient = ? WHERE job_id = ? AND channel = 'cold_email'",
+                    (recipient, job_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE outreach_drafts SET gmail_saved = 1 WHERE job_id = ? AND channel = 'cold_email'",
+                    (job_id,),
+                )
+
     def record_run(self, started_at: str, fetched: int, new: int, tailored: int, provider: str, notes: str = "") -> None:
         with self._connect() as conn:
             conn.execute(

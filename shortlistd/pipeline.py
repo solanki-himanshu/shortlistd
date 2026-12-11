@@ -14,6 +14,7 @@ from shortlistd.scrapers.ats import fetch_all_ats
 from shortlistd.scrapers.base import JobRecord
 from shortlistd.scrapers.boards import fetch_all_boards
 from shortlistd.scrapers.gmail_alerts import fetch_gmail_alerts
+from shortlistd.scrapers.inbox import scan_inbox_folder
 from shortlistd.tailor import generate_tailored_resume
 
 
@@ -92,10 +93,13 @@ def process_records(
             tailored_count += 1
 
             drafts = generate_outreach_drafts(existing, cfg.master_resume, cfg.sources, llm=router)
+            already_saved = db.has_gmail_saved_draft(jid)
             for dr in drafts:
                 saved_gmail = False
-                if auto_gmail and dr["channel"] == "cold_email" and dr["recipient"]:
-                    saved_gmail = save_gmail_draft(dr["recipient"], dr["subject"], dr["body"], pdf_p)
+                if auto_gmail and not already_saved and dr["channel"] == "cold_email" and dr["recipient"]:
+                    saved_gmail, _ = save_gmail_draft(dr["recipient"], dr["subject"], dr["body"], pdf_p)
+                    if saved_gmail:
+                        already_saved = True
                 db.add_outreach_draft(
                     jid, dr["channel"], dr["recipient"], dr["subject"], dr["body"], gmail_saved=saved_gmail
                 )
@@ -144,6 +148,7 @@ def run_pipeline(cfg: AppConfig | None = None) -> Dict[str, Any]:
     records.extend(fetch_all_boards(app_cfg.sources))
     records.extend(fetch_gmail_alerts(app_cfg.sources))
     records.extend(fetch_apify_jobs(app_cfg.sources))
+    records.extend(scan_inbox_folder(app_cfg.root / "inbox"))
 
     min_store = float((app_cfg.targeting.get("scoring") or {}).get("min_store_score", 5.0))
     summary = process_records(records, app_cfg, db, llm=llm, auto_tailor=True, min_store_score=min_store)
