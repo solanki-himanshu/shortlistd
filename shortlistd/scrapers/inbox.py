@@ -1,20 +1,84 @@
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import List, Optional, Tuple
 
 from shortlistd.scrapers.base import JobRecord, extract_emails, extract_urls
 
 WA_LINE_RE = re.compile(r"^\d{1,2}/\d{1,2}/\d{2,4},?\s+\d{1,2}:\d{2}.*?-\s+[^:]+:\s*(.*)$")
+HIRING_PREFIX_RE = re.compile(
+    r"^(?:[\W_]*?(?:we['’]?re\s+hiring|we\s+are\s+hiring|hiring\s+now|hiring|job\s+opening|open\s+role|role|position)\s*[:|\-–—]?\s*)+",
+    re.IGNORECASE,
+)
+TRAILING_LOC_RE = re.compile(
+    r"\s*\((remote|hybrid|on-?site|onsite|bangalore|bengaluru|noida|gurgaon|gurugram|delhi\s*ncr|pune|mumbai|hyderabad|chandigarh|dehradun|goa|india|global)\)\s*$",
+    re.IGNORECASE,
+)
 
 
-def parse_manual_or_whatsapp_text(raw_text: str, source_label: str = "manual_drop") -> List[JobRecord]:
+def _strip_emojis(text: str) -> str:
+    return re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf]", "", text).strip()
+
+
+def _parse_header(first_line: str, body: str) -> Tuple[str, str, str]:
+    """Extract clean (title, company, location) from messy LinkedIn/WhatsApp job post text."""
+    cleaned = _strip_emojis(first_line)
+    cleaned = HIRING_PREFIX_RE.sub("", cleaned).strip(" |:-–—")
+
+    location = ""
+    loc_m = TRAILING_LOC_RE.search(cleaned)
+    if loc_m:
+        location = loc_m.group(1).strip()
+        cleaned = cleaned[: loc_m.start()].strip()
+
+    # Check explicit "Company:" / "Role:" lines in body
+    company = ""
+    title = cleaned
+    m_comp = re.search(r"(?im)^(?:company|organization|org)\s*[:\-]\s*(.+)$", body)
+    m_role = re.search(r"(?im)^(?:role|title|position)\s*[:\-]\s*(.+)$", body)
+    if m_comp:
+        company = _strip_emojis(m_comp.group(1)).strip()[:50]
+    if m_role:
+        title = _strip_emojis(m_role.group(1)).strip()[:110]
+
+    # Split "Role – Company" / "Role — Company" / "Role | Company" / "Role - Company"
+    if not company:
+        for sep in [" – ", " — ", " | ", " - "]:
+            if sep in cleaned:
+                parts = [p.strip() for p in cleaned.split(sep) if p.strip()]
+                if len(parts) >= 2:
+                    # Pick the last segment as company if it's short (<= 4 words)
+                    if len(parts[-1].split()) <= 4:
+                        company = parts[-1][:50]
+                        title = " ".join(parts[:-1])[:110]
+                        break
+
+    if not company:
+        m_at = re.search(r"(?:\bat\b|@)\s+([A-Z][A-Za-z0-9&\.\- ]{1,35})", cleaned)
+        if m_at:
+            company = m_at.group(1).strip()
+            title = cleaned[: m_at.start()].strip(" ,:-–—") or cleaned
+
+    if not location:
+        if "remote" in body[:500].lower():
+            location = "Remote"
+        elif "hybrid" in body[:500].lower():
+            location = "Hybrid"
+
+    return (title[:110] or "Target Role", company or "Unknown Company", location)
+
+
+def parse_manual_or_whatsapp_text(
+    raw_text: str,
+    source_label: str = "manual_drop",
+    company_override: Optional[str] = None,
+    title_override: Optional[str] = None,
+) -> List[JobRecord]:
     """Parse pasted JD text, job URLs, or WhatsApp group export messages into JobRecords."""
     text = (raw_text or "").strip()
     if not text:
         return []
 
-    # Split WhatsApp multi-message exports if timestamps are detected; otherwise treat as 1 block
     lines = text.splitlines()
     blocks: List[str] = []
     cur: List[str] = []
@@ -35,7 +99,7 @@ def parse_manual_or_whatsapp_text(raw_text: str, source_label: str = "manual_dro
         blocks = [text]
 
     records: List[JobRecord] = []
-    for idx, blk in enumerate(blocks):
+    for blk in blocks:
         urls = extract_urls(blk)
         emails = extract_emails(blk)
         if wa_detected and not urls and not emails and not any(
@@ -44,12 +108,10 @@ def parse_manual_or_whatsapp_text(raw_text: str, source_label: str = "manual_dro
             continue
 
         first_line = next((ln.strip() for ln in blk.splitlines() if ln.strip()), "Dropped Opportunity")
-        title = first_line[:110]
-        company = "Direct / Group Share"
-        m_at = re.search(r"(?:at|@)\s+([A-Z][A-Za-z0-9&\.\- ]{1,35})", first_line)
-        if m_at:
-            company = m_at.group(1).strip()
+        parsed_title, parsed_company, parsed_loc = _parse_header(first_line, blk)
 
+        title = (title_override or "").strip() or parsed_title
+        company = (company_override or "").strip() or parsed_company
         url = urls[0] if urls else f"manual://{source_label}/{abs(hash(blk)) % 10**10}"
         records.append(
             JobRecord(
@@ -57,7 +119,7 @@ def parse_manual_or_whatsapp_text(raw_text: str, source_label: str = "manual_dro
                 company=company,
                 url=url,
                 source=source_label,
-                location="Remote" if "remote" in blk.lower() else "",
+                location=parsed_loc,
                 description=blk,
                 hr_emails=emails,
             )

@@ -194,6 +194,11 @@ class JobDatabase:
                 (status, utc_now_iso(), job_id),
             )
 
+    def delete_job(self, job_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM outreach_drafts WHERE job_id = ?", (job_id,))
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+
     def save_tailored_paths(self, job_id: str, pdf_path: str, docx_path: str) -> None:
         with self._connect() as conn:
             conn.execute(

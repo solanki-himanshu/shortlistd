@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import List
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +20,8 @@ from shortlistd.tailor import generate_tailored_resume
 
 class IngestPayload(BaseModel):
     text: str
+    company: str = ""
+    title: str = ""
     source_label: str = "manual_drop"
 
 
@@ -86,18 +88,22 @@ DASHBOARD_HTML = """<!doctype html>
   <div class="grid-2">
     <div class="card">
       <h2>📥 Manual JD / WhatsApp Drop Box</h2>
-      <textarea id="dropText" rows="4" placeholder="Paste any JD text, job URL, or WhatsApp group export..."></textarea>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+        <input id="dropCompany" placeholder="Company (optional — auto-detected)" />
+        <input id="dropTitle" placeholder="Role Title (optional — auto-detected)" />
+      </div>
+      <textarea id="dropText" rows="3" placeholder="Paste any JD text, job URL, or WhatsApp group export..."></textarea>
       <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <span class="muted" id="dropMsg">Extracts links, HR emails, scores fit, and auto-tailors ≥ 7/10.</span>
+        <span class="muted" id="dropMsg">Auto-extracts links, HR emails, scores fit, and tailors ≥ 7/10.</span>
         <button onclick="ingestDrop()">Ingest & Score</button>
       </div>
     </div>
 
     <div class="card">
       <h2>💬 Screening Q&A Helper (v1.1 Extension Ready)</h2>
-      <textarea id="qaInput" rows="4" placeholder="Paste one screening question per line (e.g. 'What is your notice period?', 'Explain your 2026 gap')"></textarea>
+      <textarea id="qaInput" rows="4" placeholder="Paste one screening question per line (e.g. 'Explain your most difficult project', 'What is your notice period?')"></textarea>
       <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <span class="muted">Matches qa_bank.yaml + resume (+ optional LLM).</span>
+        <span class="muted" id="qaHint">Matches qa_bank.yaml + resume (+ optional LLM).</span>
         <button onclick="solveQA()">Generate Answers</button>
       </div>
       <div id="qaOut"></div>
@@ -109,7 +115,7 @@ DASHBOARD_HTML = """<!doctype html>
       <h2>🎯 Discovered & Scored Roles (<span id="jobCount">0</span>)</h2>
       <div style="display:flex;gap:8px;align-items:center;">
         <select id="minScore" onchange="loadJobs()" style="width:auto;">
-          <option value="0">All scores</option>
+          <option value="0">All stored (≥ 5.0)</option>
           <option value="7" selected>Score ≥ 7.0 (Tailored)</option>
           <option value="8">Score ≥ 8.0</option>
         </select>
@@ -146,6 +152,9 @@ async function loadStatus() {
   const d = await r.json();
   document.getElementById('llmPill').textContent = 'LLM: ' + d.llm_provider;
   document.getElementById('profilePill').textContent = d.using_example_profile ? 'Profile: Example' : 'Profile: Private';
+  if (d.llm_provider === 'deterministic') {
+    document.getElementById('qaHint').textContent = 'Offline mode: using qa_bank.yaml + resume matcher (add Ollama or free Gemini/NVIDIA key in .env for AI synthesis).';
+  }
 }
 async function loadJobs() {
   const ms = document.getElementById('minScore').value;
@@ -167,7 +176,7 @@ async function loadJobs() {
           ${['new','applied','interviewing','rejected','offer'].map(s => `<option value="${s}" ${j.status===s?'selected':''}>${s}</option>`).join('')}
         </select>
       </td>
-      <td><div class="row-actions">${pdfBtn}<button class="sec" onclick="viewDrafts('${j.id}')">Outreach</button></div></td>
+      <td><div class="row-actions">${pdfBtn}<button class="sec" onclick="viewDrafts('${j.id}')">Outreach</button><button class="sec" title="Delete" onclick="delJob('${j.id}')">🗑</button></div></td>
     </tr>`;
   }).join('');
 }
@@ -177,21 +186,30 @@ async function runDiscovery() {
   try {
     const r = await fetch('/api/run', {method:'POST'});
     const d = await r.json();
-    alert(`Fetched: ${d.fetched}, New: ${d.new}, Tailored: ${d.tailored} (LLM: ${d.llm_provider})`);
+    const srcCount = Object.keys(d.sources_summary || {}).length;
+    alert(`Fetched ${d.fetched} jobs across ${srcCount} sources -> Stored ${d.stored} relevant (${d.new} new) -> Tailored ${d.tailored} (>=7/10). LLM: ${d.llm_provider}`);
     await loadJobs();
   } finally { btn.disabled = false; btn.textContent = '▶ Run Discovery'; }
 }
 async function ingestDrop() {
   const text = document.getElementById('dropText').value.trim();
   if (!text) return;
-  const r = await fetch('/api/ingest', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})});
+  const company = document.getElementById('dropCompany').value.trim();
+  const title = document.getElementById('dropTitle').value.trim();
+  const r = await fetch('/api/ingest', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text, company, title})});
   const d = await r.json();
   document.getElementById('dropMsg').textContent = `Ingested ${d.fetched} item(s), New: ${d.new}, Tailored: ${d.tailored}`;
   document.getElementById('dropText').value = '';
+  document.getElementById('dropCompany').value = '';
+  document.getElementById('dropTitle').value = '';
   await loadJobs();
 }
 async function setStatus(id, status) {
   await fetch(`/api/jobs/${id}/status`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status})});
+}
+async function delJob(id) {
+  await fetch(`/api/jobs/${id}`, {method:'DELETE'});
+  await loadJobs();
 }
 async function tailorJob(id) {
   await fetch(`/api/jobs/${id}/tailor`, {method:'POST'});
@@ -269,8 +287,13 @@ def create_app() -> FastAPI:
     @app.post("/api/ingest")
     def ingest_drop(payload: IngestPayload):
         cfg, db = _ctx()
-        recs = parse_manual_or_whatsapp_text(payload.text, source_label=payload.source_label)
-        return process_records(recs, cfg, db, llm=LLMRouter(), auto_tailor=True)
+        recs = parse_manual_or_whatsapp_text(
+            payload.text,
+            source_label=payload.source_label,
+            company_override=payload.company,
+            title_override=payload.title,
+        )
+        return process_records(recs, cfg, db, llm=LLMRouter(), auto_tailor=True, min_store_score=0.0)
 
     @app.patch("/api/jobs/{job_id}/status")
     def update_job_status(job_id: str, payload: StatusPayload):
@@ -278,6 +301,12 @@ def create_app() -> FastAPI:
         if not db.get_job(job_id):
             raise HTTPException(status_code=404, detail="Job not found")
         db.update_status(job_id, payload.status)
+        return {"ok": True}
+
+    @app.delete("/api/jobs/{job_id}")
+    def delete_job(job_id: str):
+        _, db = _ctx()
+        db.delete_job(job_id)
         return {"ok": True}
 
     @app.post("/api/jobs/{job_id}/tailor")

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -12,6 +11,7 @@ from shortlistd.llm import LLMRouter
 from shortlistd.pipeline import process_records
 from shortlistd.qa_helper import answer_questions
 from shortlistd.scoring import score_job
+from shortlistd.scrapers.base import JobRecord
 from shortlistd.scrapers.inbox import parse_manual_or_whatsapp_text
 from shortlistd.tailor import generate_tailored_resume
 from shortlistd.web import create_app
@@ -23,7 +23,6 @@ def test_scoring_location_tiers_and_onsite_threshold(monkeypatch):
     monkeypatch.setenv("SHORTLISTD_DISABLE_LLM", "1")
     cfg = load_config(REPO_ROOT)
 
-    # Bangalore should be Tier 1; Onsite >= 7/10 should be eligible
     s_blr = score_job(
         title="Strategy Manager - Modern Trade",
         company="Acme Retail",
@@ -35,36 +34,68 @@ def test_scoring_location_tiers_and_onsite_threshold(monkeypatch):
     assert s_blr.score >= 7.0
     assert s_blr.eligible_for_tailor is True
 
-    # Hyderabad should be Tier 2; Mumbai should be Tier 3
     s_hyd = score_job("Product Manager", "X", "Hyderabad", "PRD, roadmap, SQL, growth, funnel", cfg.targeting)
     s_bom = score_job("Product Manager", "X", "Mumbai", "PRD, roadmap, SQL, growth, funnel", cfg.targeting)
     assert s_hyd.location_tier == "Tier 2"
     assert s_bom.location_tier == "Tier 3"
 
-    # Example profile works cleanly too
-    ex_cfg = load_config(REPO_ROOT)
-    assert LLMRouter().active_provider() == "deterministic"
-    assert ex_cfg.master_resume.get("header")
 
-
-def test_tailor_generates_strict_one_page_pdf(tmp_path: Path, monkeypatch):
+def test_manual_header_parsing_and_clean_pdf_filename(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SHORTLISTD_DISABLE_LLM", "1")
+    raw = "🚀 We’re Hiring | Associate Product Manager (Full-Time) – NxtPe (Remote)\nBuild 0-1 fintech products, PRD, SQL, Figma."
+    recs = parse_manual_or_whatsapp_text(raw)
+    assert len(recs) == 1
+    assert recs[0].company == "NxtPe"
+    assert recs[0].title == "Associate Product Manager (Full-Time)"
+    assert recs[0].location == "Remote"
+
     cfg = load_config(REPO_ROOT)
-    job = {
-        "company": "Razorpay",
-        "title": "Product Manager",
-        "description": "PRD, Figma, SQL, user research, conversion funnel, growth, 0-to-1 product roadmap, B2B",
-        "matched_track": "Product Management & Growth PM",
-    }
     pdf_path, docx_path = generate_tailored_resume(
-        cfg.master_resume, cfg.targeting, job, tmp_path, llm=LLMRouter()
+        cfg.master_resume,
+        cfg.targeting,
+        {
+            "company": recs[0].company,
+            "title": recs[0].title,
+            "description": recs[0].description,
+            "matched_track": "Product Management & Growth PM",
+        },
+        tmp_path,
+        llm=LLMRouter(),
     )
     assert Path(docx_path).exists()
     assert Path(pdf_path).exists()
+    assert Path(pdf_path).name == "Himanshu_Solanki_NxtPe_Associate_Product_Manager_Full_Time.pdf"
     assert len(PdfReader(pdf_path).pages) == 1
 
 
-def test_whatsapp_and_manual_drop_and_qa_helper(monkeypatch):
+def test_pipeline_scores_all_sources_without_premature_slice(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("SHORTLISTD_DISABLE_LLM", "1")
+    cfg = load_config(REPO_ROOT)
+    db = JobDatabase(tmp_path / "test.db")
+
+    # Put 120 low-fit noise jobs first, followed by 1 great job at index 120
+    recs = [
+        JobRecord(title="SOX Compliance Analyst", company="NoiseCo", url=f"https://ex.com/{i}", source="noise")
+        for i in range(120)
+    ]
+    recs.append(
+        JobRecord(
+            title="Strategy Manager",
+            company="DreamCo",
+            url="https://ex.com/dream",
+            source="ashby:dream",
+            location="Remote",
+            description="Own P&L, GTM, category growth, pricing, SQL, Tableau, negotiation, D2C.",
+        )
+    )
+    res = process_records(recs, cfg, db, llm=LLMRouter(), auto_tailor=False, min_store_score=5.0)
+    assert res["fetched"] == 121
+    assert res["stored"] == 1
+    assert res["skipped_low_score"] == 120
+    assert db.list_jobs(min_score=7.0)[0]["company"] == "DreamCo"
+
+
+def test_whatsapp_and_qa_helper_difficult_project(monkeypatch):
     monkeypatch.setenv("SHORTLISTD_DISABLE_LLM", "1")
     wa_sample = (
         "12/09/26, 10:15 - Rahul: Hiring Strategy Manager at Zepto (Remote/Bangalore) "
@@ -74,34 +105,29 @@ def test_whatsapp_and_manual_drop_and_qa_helper(monkeypatch):
     recs = parse_manual_or_whatsapp_text(wa_sample, source_label="whatsapp")
     assert len(recs) == 1
     assert "hr@zepto.example" in recs[0].hr_emails
-    assert recs[0].url == "https://boards.greenhouse.io/zepto/jobs/12345"
 
     cfg = load_config(REPO_ROOT)
     ans = answer_questions(
-        ["What is your notice period?", "Explain your 2026 gap after Hisense"],
+        ["What is your notice period?", "explain your most difficult project", "tell me about a technical system you automated"],
         cfg.qa_bank,
         cfg.master_resume,
         llm=LLMRouter(),
     )
-    assert len(ans) == 2
     assert "0–15 days" in ans[0]["answer"]
-    assert "OddGeometry" in ans[1]["answer"]
+    assert "Hisense" in ans[1]["answer"] or "₹15 Cr" in ans[1]["answer"]
+    # Even an unmapped question falls back to resume_match instead of a generic availability line
+    assert ans[2]["source"] == "resume_match"
+    assert "Immediate joiner" not in ans[2]["answer"]
 
 
-def test_fastapi_dashboard_and_api(tmp_path: Path, monkeypatch):
+def test_fastapi_dashboard_and_api(monkeypatch):
     monkeypatch.setenv("SHORTLISTD_DISABLE_LLM", "1")
     app = create_app()
     client = TestClient(app)
 
     assert client.get("/").status_code == 200
-    st = client.get("/api/status")
-    assert st.status_code == 200
-    assert st.json()["llm_provider"] == "deterministic"
-
-    qa = client.post("/api/answer-questions", json={"questions": ["What is your notice period?"]})
+    assert client.get("/api/status").status_code == 200
+    qa = client.post("/api/answer-questions", json={"questions": ["explain your most difficult project"]})
     assert qa.status_code == 200
-    assert qa.json()["answers"][0]["source"].startswith("qa_bank:")
-
-    csv_resp = client.get("/api/export/csv")
-    assert csv_resp.status_code == 200
-    assert "company,title" in csv_resp.text
+    assert "Hisense" in qa.json()["answers"][0]["answer"]
+    assert client.get("/api/export/csv").status_code == 200

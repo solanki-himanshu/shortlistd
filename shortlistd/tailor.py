@@ -357,9 +357,14 @@ def generate_tailored_resume(
     """Generate a strictly 1-page tailored DOCX + PDF for a specific job. Returns (pdf_path, docx_path)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     name_slug = _safe_slug((master_resume.get("header") or {}).get("name", "Resume"), 24)
-    comp_slug = _safe_slug(job.get("company", "Company"), 22)
-    role_slug = _safe_slug(job.get("title", "Role"), 24)
-    base_name = f"{name_slug}_{comp_slug}_{role_slug}"
+    raw_comp = (job.get("company") or "").strip()
+    if raw_comp.lower() in ("", "unknown company", "direct / group share", "via email alert"):
+        comp_slug = ""
+    else:
+        comp_slug = _safe_slug(raw_comp, 28)
+    role_slug = _safe_slug(job.get("title", "Role"), 42)
+    parts = [p for p in (name_slug, comp_slug, role_slug) if p]
+    base_name = "_".join(parts)
 
     docx_path = out_dir / f"{base_name}.docx"
     pdf_path = out_dir / f"{base_name}.pdf"

@@ -20,3 +20,7 @@ questions:
   - id: "relocation"
     patterns: ["willing to relocate", "relocate", "hybrid", "on-site"]
     answer: "Yes, I prefer remote or flexible hybrid roles and am open to relocating for strong Tier-1 opportunities."
+
+  - id: "difficult_project"
+    patterns: ["difficult project", "challenging project", "hardest project", "complex project", "most difficult"]
+    answer: "One of my most complex projects was re-architecting our high-throughput ingestion pipeline in Python and Kafka to handle 50M+ daily events while cutting p95 latency by 42% with zero downtime."
