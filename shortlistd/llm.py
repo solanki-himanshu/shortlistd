@@ -130,21 +130,33 @@ class LLMRouter:
         return ""
 
     def _call_gemini(self, prompt: str, system: str, temperature: float) -> str:
-        try:
-            model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self.gemini_key}"
-            full_prompt = f"{system}\n\n{prompt}".strip() if system else prompt
-            r = httpx.post(
-                url,
-                json={"contents": [{"parts": [{"text": full_prompt}]}], "generationConfig": {"temperature": temperature}},
-                timeout=30.0,
-            )
-            if r.status_code == 200:
-                cands = r.json().get("candidates") or []
-                if cands:
-                    parts = (cands[0].get("content") or {}).get("parts") or []
-                    if parts:
-                        return parts[0].get("text", "").strip()
-        except Exception:
-            pass
+        primary = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+        candidates = []
+        for m in [primary, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"]:
+            if m and m not in candidates:
+                candidates.append(m)
+
+        full_prompt = f"{system}\n\n{prompt}".strip() if system else prompt
+        for model in candidates:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self.gemini_key}"
+                r = httpx.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": full_prompt}]}],
+                        "generationConfig": {"temperature": temperature},
+                    },
+                    timeout=30.0,
+                )
+                if r.status_code == 200:
+                    cands = r.json().get("candidates") or []
+                    if cands:
+                        parts = (cands[0].get("content") or {}).get("parts") or []
+                        texts = [p.get("text", "") for p in parts if p.get("text") and not p.get("thought")]
+                        if texts:
+                            return "\n".join(texts).strip()
+                elif r.status_code not in (404, 429, 500, 503):
+                    break
+            except Exception:
+                continue
         return ""
