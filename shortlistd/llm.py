@@ -131,7 +131,7 @@ class LLMRouter:
 
     def _call_gemini(self, prompt: str, system: str, temperature: float) -> str:
         try:
-            model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+            model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self.gemini_key}"
             full_prompt = f"{system}\n\n{prompt}".strip() if system else prompt
             r = httpx.post(
